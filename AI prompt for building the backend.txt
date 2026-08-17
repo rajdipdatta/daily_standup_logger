@@ -1,0 +1,75 @@
+I am building the backend for Team Daily Standup Logger.
+Refer:
+  1. The schema file (schema.json) for each of the modules
+  2. The API documentation (openapi.yaml) for the same modules
+
+
+Your task is to generate BACKEND CODE for each of these modules
+using the following tech stack:
+  - Language/Framework: Python + FastAPI
+  - Database: SQLite
+  - ORM/ODM: Prisma
+  - Authentication: JWT
+
+
+WHAT TO GENERATE:
+  - Database migration / model files matching the schema exactly
+  - Service layer functions (business logic)
+  - Controller functions for each API endpoint in the API docs
+  - Route definitions matching the documented HTTP methods and paths
+  - Input validation matching the request schema in the API docs
+  - Error handling for each endpoint (400, 401, 403, 404, 500)
+  - Unit test stubs for each service function
+
+
+CONSTRAINTS:
+  - Field names must match the schema file EXACTLY
+  - Endpoint routes must match the API documentation EXACTLY
+  - Do NOT change the API contract
+  - Do NOT modify the frontend code
+  - Follow existing code style in the repository
+
+
+Begin generating the backend code now.
+
+HERE IS THE SCHEMA FILE CONTENT:
+────────────────────────────────────────────────────────────────
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Team Daily Standup Logger — Data Models",
+  "description": "Entity schemas for the Standup Logger frontend prototype.",
+  "definitions": {
+    "Role": { "type": "string", "enum": ["developer", "pm", "admin"] },
+    "Weekday": { "type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] },
+    "NotificationType": {
+      "type": "string",
+      "enum": ["blocker_alert", "blocker_ack", "blocker_resolved", "reminder", "system"]
+    },
+    "User": {
+      "type": "object",
+      "required": ["id", "fullName", "email", "roles", "isActive", "createdAt", "updatedAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email" },
+        "roles": { "type": "array", "items": { "$ref": "#/definitions/Role" }, "minItems": 1 },
+        "isActive": { "type": "boolean" },
+        "avatarUrl": { "type": "string" },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+  }
+}
+────────────────────────────────────────────────────────────────
+
+
+HERE IS THE API DOCUMENTATION FOR THIS MODULE:
+────────────────────────────────────────────────────────────────
+[PASTE RELEVANT API DOC SECTION HERE]
+────────────────────────────────────────────────────────────────
+
+
+Begin generating the backend code now.
+
