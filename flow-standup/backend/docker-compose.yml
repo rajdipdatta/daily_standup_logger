@@ -1,0 +1,24 @@
+version: '3.8'
+
+services:
+  backend:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - DATABASE_URL=file:./dev.db
+      - JWT_SECRET_KEY=your-secret-key-change-in-production
+      - ENV=development
+    volumes:
+      - .:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 3000 --reload
+    depends_on:
+      - db
+
+  db:
+    image: sqlite:latest
+    volumes:
+      - db_data:/data
+
+volumes:
+  db_data:

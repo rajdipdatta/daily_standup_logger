@@ -1,0 +1,175 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-py"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String   @id @default(cuid())
+  fullName      String
+  email         String   @unique
+  passwordHash  String
+  roles         String   // JSON array: ["developer", "pm", "admin"]
+  isActive      Boolean  @default(true)
+  avatarUrl     String?
+  lastLoginAt   DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  standups      Standup[]
+  pmNotes       PMNote[]
+  notifications Notification[]
+  projectsOwned Project[]       @relation("ProjectPM")
+  projectMembers ProjectMember[]
+  auditLogs     AuditLog[]      @relation("Actor")
+  preferences   UserPreferences?
+  passwordResets PasswordReset[]
+
+  @@map("users")
+}
+
+model UserPreferences {
+  userId            String   @id
+  emailReminders    Boolean  @default(true)
+  blockerAlerts     Boolean  @default(true)
+  ackNotifications  Boolean  @default(true)
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
+}
+
+model PasswordReset {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_resets")
+}
+
+model Project {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  pmUserId    String
+  isArchived  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  pmUser      User              @relation("ProjectPM", fields: [pmUserId], references: [id])
+  members     ProjectMember[]
+  standups    Standup[]
+  auditLogs   AuditLog[]        @relation("Project")
+
+  @@map("projects")
+}
+
+model ProjectMember {
+  id        String   @id @default(cuid())
+  userId    String
+  projectId String
+  joinedAt  DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, projectId])
+  @@map("project_members")
+}
+
+model Standup {
+  id                  String   @id @default(cuid())
+  userId              String
+  projectId           String
+  completedYesterday  String
+  workingToday        String
+  blockers            String?
+  hasBlocker          Boolean  @default(false)
+  blockerResolved     Boolean  @default(false)
+  blockerAcknowledged Boolean  @default(false)
+  submittedAt         DateTime @default(now())
+  editedAt            DateTime?
+  editWindowExpiresAt DateTime
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  // Relations
+  user     User      @relation(fields: [userId], references: [id])
+  project  Project   @relation(fields: [projectId], references: [id])
+  notes    PMNote[]
+  auditLog AuditLog? @relation("Standup")
+
+  @@map("standups")
+}
+
+model PMNote {
+  id           String   @id @default(cuid())
+  standupId    String
+  authorUserId String
+  content      String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  standup Standup @relation(fields: [standupId], references: [id], onDelete: Cascade)
+  author  User    @relation(fields: [authorUserId], references: [id])
+
+  @@map("pm_notes")
+}
+
+model Notification {
+  id              String   @id @default(cuid())
+  recipientUserId String
+  type            String   // enum: blocker_alert, blocker_ack, blocker_resolved, reminder, system
+  message         String
+  actionLink      String?
+  isRead          Boolean  @default(false)
+  sentAt          DateTime @default(now())
+
+  recipient User @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorUserId  String
+  action       String   // e.g., "CREATE", "UPDATE", "DELETE"
+  entityType   String   // e.g., "STANDUP", "USER", "PROJECT"
+  entityId     String?
+  projectId    String?
+  standupId    String? @unique // ADDED @unique by RAJDIP
+  metadata     String?  // JSON object
+  occurredAt   DateTime @default(now())
+
+  actor       User     @relation("Actor", fields: [actorUserId], references: [id])
+  project     Project? @relation("Project", fields: [projectId], references: [id], onDelete: SetNull)
+  standup     Standup? @relation("Standup", fields: [standupId], references: [id], onDelete: SetNull)
+
+  @@map("audit_logs")
+}
+
+model SystemSettings {
+  id                       String   @id @default(cuid())
+  reminderTime             String   @default("09:00") // HH:mm format
+  remindersEnabled         Boolean  @default(true)
+  cutoffTime               String   @default("17:00") // HH:mm format
+  workingDays              String   @default("[\"mon\", \"tue\", \"wed\", \"thu\", \"fri\"]") // JSON array
+  holidays                 String   @default("[]") // JSON array of dates
+  emailNotificationsEnabled Boolean @default(true)
+  updatedAt                DateTime @updatedAt
+
+  @@map("system_settings")
+}

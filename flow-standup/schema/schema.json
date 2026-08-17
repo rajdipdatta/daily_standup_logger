@@ -1,0 +1,141 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Team Daily Standup Logger — Data Models",
+  "description": "Entity schemas for the Standup Logger frontend prototype.",
+  "definitions": {
+    "Role": { "type": "string", "enum": ["developer", "pm", "admin"] },
+    "Weekday": { "type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] },
+    "NotificationType": {
+      "type": "string",
+      "enum": ["blocker_alert", "blocker_ack", "blocker_resolved", "reminder", "system"]
+    },
+    "User": {
+      "type": "object",
+      "required": ["id", "fullName", "email", "roles", "isActive", "createdAt", "updatedAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email" },
+        "roles": { "type": "array", "items": { "$ref": "#/definitions/Role" }, "minItems": 1 },
+        "isActive": { "type": "boolean" },
+        "avatarUrl": { "type": "string" },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Project": {
+      "type": "object",
+      "required": ["id", "name", "pmUserId", "members", "isArchived", "createdAt", "updatedAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "name": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 500 },
+        "pmUserId": { "type": "string", "format": "uuid" },
+        "members": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+        "isArchived": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "ProjectMember": {
+      "type": "object",
+      "required": ["userId", "projectId", "joinedAt"],
+      "properties": {
+        "userId": { "type": "string", "format": "uuid" },
+        "projectId": { "type": "string", "format": "uuid" },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Standup": {
+      "type": "object",
+      "required": [
+        "id", "userId", "projectId", "completedYesterday", "workingToday",
+        "hasBlocker", "blockerResolved", "blockerAcknowledged",
+        "submittedAt", "editWindowExpiresAt", "createdAt", "updatedAt"
+      ],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "userId": { "type": "string", "format": "uuid" },
+        "projectId": { "type": "string", "format": "uuid" },
+        "completedYesterday": { "type": "string", "maxLength": 2000 },
+        "workingToday": { "type": "string", "maxLength": 2000 },
+        "blockers": { "type": "string", "maxLength": 2000 },
+        "hasBlocker": { "type": "boolean" },
+        "blockerResolved": { "type": "boolean" },
+        "blockerAcknowledged": { "type": "boolean" },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "editedAt": { "type": "string", "format": "date-time" },
+        "editWindowExpiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "PMNote": {
+      "type": "object",
+      "required": ["id", "standupId", "authorUserId", "content", "createdAt", "updatedAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "standupId": { "type": "string", "format": "uuid" },
+        "authorUserId": { "type": "string", "format": "uuid" },
+        "content": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Notification": {
+      "type": "object",
+      "required": ["id", "recipientUserId", "type", "message", "isRead", "sentAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "recipientUserId": { "type": "string", "format": "uuid" },
+        "type": { "$ref": "#/definitions/NotificationType" },
+        "message": { "type": "string" },
+        "actionLink": { "type": "string" },
+        "isRead": { "type": "boolean" },
+        "sentAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "AuditLog": {
+      "type": "object",
+      "required": ["id", "actorUserId", "action", "entityType", "entityId", "occurredAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "actorUserId": { "type": "string", "format": "uuid" },
+        "action": { "type": "string" },
+        "entityType": { "type": "string" },
+        "entityId": { "type": "string" },
+        "metadata": { "type": "object", "additionalProperties": true },
+        "occurredAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "SystemSettings": {
+      "type": "object",
+      "required": [
+        "id", "reminderTime", "remindersEnabled", "cutoffTime",
+        "workingDays", "emailNotificationsEnabled", "updatedAt"
+      ],
+      "properties": {
+        "id": { "type": "string" },
+        "reminderTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+        "remindersEnabled": { "type": "boolean" },
+        "cutoffTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+        "workingDays": { "type": "array", "items": { "$ref": "#/definitions/Weekday" }, "minItems": 1 },
+        "holidays": { "type": "array", "items": { "type": "string", "format": "date" } },
+        "emailNotificationsEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "UserPreferences": {
+      "type": "object",
+      "required": ["userId", "emailReminders", "blockerAlerts", "ackNotifications", "updatedAt"],
+      "properties": {
+        "userId": { "type": "string", "format": "uuid" },
+        "emailReminders": { "type": "boolean" },
+        "blockerAlerts": { "type": "boolean" },
+        "ackNotifications": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

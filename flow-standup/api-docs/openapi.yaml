@@ -1,0 +1,944 @@
+openapi: 3.0.3
+info:
+  title: Team Daily Standup Logger API
+  description: |
+    REST API surface for the Team Daily Standup Logger. All routes are
+    prefixed with `/api/v1/`. All authenticated requests require an
+    `Authorization: Bearer {token}` header. **This document describes the
+    backend contract the frontend prototype is designed against — no backend
+    is implemented in this repository.**
+  version: 1.0.0
+
+servers:
+  - url: https://api.example.com/v1
+    description: Production
+  - url: http://localhost:3000/api/v1
+    description: Local
+
+tags:
+  - name: Auth
+  - name: Standups
+  - name: PMNotes
+  - name: Users
+  - name: Projects
+  - name: Notifications
+  - name: Reports
+  - name: Settings
+  - name: Audit
+
+security:
+  - bearerAuth: []
+
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Authenticate with email + password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+      responses:
+        '200':
+          description: Authenticated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accessToken: { type: string }
+                  user: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/Validation' }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Invalidate the current session token
+      responses:
+        '204': { description: Logged out }
+
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Request a password reset email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '202': { description: Reset email dispatched if account exists }
+
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Set a new password via a reset token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, newPassword]
+              properties:
+                token: { type: string }
+                newPassword: { type: string, minLength: 8 }
+      responses:
+        '200':
+          description: Password reset
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { success: { type: boolean } }
+        '400': { description: Invalid or expired token }
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Fetch the currently authenticated user
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /standups:
+    get:
+      tags: [Standups]
+      summary: List standups (own or team)
+      parameters:
+        - { in: query, name: date,      schema: { type: string, format: date } }
+        - { in: query, name: projectId, schema: { type: string } }
+        - { in: query, name: userId,    schema: { type: string } }
+        - { in: query, name: status,    schema: { type: string, enum: [submitted, missing] } }
+        - { in: query, name: page,      schema: { type: integer, default: 1 } }
+        - { in: query, name: limit,     schema: { type: integer, default: 25 } }
+      responses:
+        '200':
+          description: Paginated standups
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  page:  { type: integer }
+                  limit: { type: integer }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Standup' }
+    post:
+      tags: [Standups]
+      summary: Submit a new standup entry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StandupCreate' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Standup' }
+        '422': { $ref: '#/components/responses/Validation' }
+
+  /standups/{standupId}:
+    parameters:
+      - { in: path, name: standupId, required: true, schema: { type: string } }
+    get:
+      tags: [Standups]
+      summary: Get a single standup
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Standup' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Standups]
+      summary: Edit own standup within the 2-hour edit window
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StandupUpdate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Standup' }
+        '403': { description: Edit window has expired }
+
+  /standups/{standupId}/resolve-blocker:
+    patch:
+      tags: [Standups]
+      parameters:
+        - { in: path, name: standupId, required: true, schema: { type: string } }
+      summary: Mark blocker as resolved (developer)
+      responses:
+        '200':
+          description: Resolved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Standup' }
+
+  /standups/{standupId}/acknowledge-blocker:
+    patch:
+      tags: [Standups]
+      parameters:
+        - { in: path, name: standupId, required: true, schema: { type: string } }
+      summary: Acknowledge blocker (PM)
+      responses:
+        '200':
+          description: Acknowledged
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Standup' }
+
+  /standups/export:
+    get:
+      tags: [Standups]
+      summary: Export standups (CSV or PDF)
+      parameters:
+        - { in: query, name: startDate,  required: true, schema: { type: string, format: date } }
+        - { in: query, name: endDate,    required: true, schema: { type: string, format: date } }
+        - { in: query, name: projectIds, schema: { type: array, items: { type: string } } }
+        - { in: query, name: format,     required: true, schema: { type: string, enum: [csv, pdf] } }
+      responses:
+        '200':
+          description: Binary export
+          content:
+            text/csv:           { schema: { type: string, format: binary } }
+            application/pdf:    { schema: { type: string, format: binary } }
+
+  /standups/{standupId}/notes:
+    post:
+      tags: [PMNotes]
+      parameters:
+        - { in: path, name: standupId, required: true, schema: { type: string } }
+      summary: Add a private PM note
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string, maxLength: 1000 }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PMNote' }
+
+  /standups/{standupId}/notes/{noteId}:
+    parameters:
+      - { in: path, name: standupId, required: true, schema: { type: string } }
+      - { in: path, name: noteId,    required: true, schema: { type: string } }
+    patch:
+      tags: [PMNotes]
+      summary: Edit own PM note
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: { content: { type: string, maxLength: 1000 } }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PMNote' }
+    delete:
+      tags: [PMNotes]
+      summary: Delete own PM note
+      responses:
+        '204': { description: Deleted }
+
+  /users:
+    get:
+      tags: [Users]
+      summary: List users (Admin)
+      parameters:
+        - { in: query, name: search,   schema: { type: string } }
+        - { in: query, name: role,     schema: { type: string, enum: [developer, pm, admin] } }
+        - { in: query, name: isActive, schema: { type: boolean } }
+        - { in: query, name: page,     schema: { type: integer, default: 1 } }
+        - { in: query, name: limit,    schema: { type: integer, default: 25 } }
+      responses:
+        '200':
+          description: Paginated users
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  page:  { type: integer }
+                  limit: { type: integer }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/User' }
+    post:
+      tags: [Users]
+      summary: Create a new user (Admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserCreate' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '409': { description: Email already in use }
+
+  /users/{userId}:
+    parameters:
+      - { in: path, name: userId, required: true, schema: { type: string } }
+    get:
+      tags: [Users]
+      summary: Get a user's profile
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+    patch:
+      tags: [Users]
+      summary: Update user details / roles
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserUpdate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+    delete:
+      tags: [Users]
+      summary: Soft-delete user
+      responses:
+        '204': { description: Deleted }
+
+  /users/{userId}/deactivate:
+    patch:
+      tags: [Users]
+      parameters:
+        - { in: path, name: userId, required: true, schema: { type: string } }
+      summary: Deactivate user
+      responses:
+        '200':
+          description: Deactivated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+
+  /users/{userId}/preferences:
+    parameters:
+      - { in: path, name: userId, required: true, schema: { type: string } }
+    get:
+      tags: [Users]
+      summary: Get notification preferences
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserPreferences' }
+    patch:
+      tags: [Users]
+      summary: Update notification preferences
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                emailReminders:    { type: boolean }
+                blockerAlerts:     { type: boolean }
+                ackNotifications:  { type: boolean }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserPreferences' }
+
+  /users/{userId}/password:
+    patch:
+      tags: [Users]
+      parameters:
+        - { in: path, name: userId, required: true, schema: { type: string } }
+      summary: Change own password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string }
+                newPassword:     { type: string, minLength: 8 }
+      responses:
+        '204': { description: Password updated }
+        '401': { description: Current password incorrect }
+
+  /users/{userId}/avatar:
+    patch:
+      tags: [Users]
+      parameters:
+        - { in: path, name: userId, required: true, schema: { type: string } }
+      summary: Upload or update avatar
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { avatarUrl: { type: string } }
+
+  /projects:
+    get:
+      tags: [Projects]
+      summary: List projects
+      parameters:
+        - { in: query, name: search,     schema: { type: string } }
+        - { in: query, name: isArchived, schema: { type: boolean } }
+        - { in: query, name: page,       schema: { type: integer, default: 1 } }
+        - { in: query, name: limit,      schema: { type: integer, default: 25 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  page:  { type: integer }
+                  limit: { type: integer }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Project' }
+    post:
+      tags: [Projects]
+      summary: Create a project (Admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectCreate' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+
+  /projects/{projectId}:
+    parameters:
+      - { in: path, name: projectId, required: true, schema: { type: string } }
+    get:
+      tags: [Projects]
+      summary: Get a project
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+    patch:
+      tags: [Projects]
+      summary: Update project
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectUpdate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+    delete:
+      tags: [Projects]
+      summary: Delete project
+      responses:
+        '204': { description: Deleted }
+
+  /projects/{projectId}/archive:
+    patch:
+      tags: [Projects]
+      parameters:
+        - { in: path, name: projectId, required: true, schema: { type: string } }
+      summary: Archive project
+      responses:
+        '200':
+          description: Archived
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+
+  /projects/{projectId}/members:
+    post:
+      tags: [Projects]
+      parameters:
+        - { in: path, name: projectId, required: true, schema: { type: string } }
+      summary: Add members to project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userIds]
+              properties:
+                userIds: { type: array, items: { type: string } }
+      responses:
+        '200':
+          description: Members added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  addedCount: { type: integer }
+
+  /projects/{projectId}/members/{userId}:
+    delete:
+      tags: [Projects]
+      parameters:
+        - { in: path, name: projectId, required: true, schema: { type: string } }
+        - { in: path, name: userId,    required: true, schema: { type: string } }
+      summary: Remove member from project
+      responses:
+        '204': { description: Removed }
+
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: List notifications for the current user
+      parameters:
+        - { in: query, name: isRead, schema: { type: boolean } }
+        - { in: query, name: page,   schema: { type: integer, default: 1 } }
+        - { in: query, name: limit,  schema: { type: integer, default: 25 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:       { type: integer }
+                  unreadCount: { type: integer }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Notification' }
+
+  /notifications/{notificationId}/read:
+    patch:
+      tags: [Notifications]
+      parameters:
+        - { in: path, name: notificationId, required: true, schema: { type: string } }
+      summary: Mark a notification as read
+      responses:
+        '204': { description: Marked }
+
+  /notifications/read-all:
+    patch:
+      tags: [Notifications]
+      summary: Mark all of current user's notifications as read
+      responses:
+        '204': { description: Marked }
+
+  /reports/compliance:
+    get:
+      tags: [Reports]
+      summary: Daily compliance rate over a range
+      parameters:
+        - { in: query, name: startDate, required: true, schema: { type: string, format: date } }
+        - { in: query, name: endDate,   required: true, schema: { type: string, format: date } }
+        - { in: query, name: projectId, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  complianceRate: { type: number }
+                  dailyData:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        date:           { type: string, format: date }
+                        submittedCount: { type: integer }
+                        expectedCount:  { type: integer }
+
+  /reports/blocker-frequency:
+    get:
+      tags: [Reports]
+      summary: Blocker count per developer
+      parameters:
+        - { in: query, name: startDate, required: true, schema: { type: string, format: date } }
+        - { in: query, name: endDate,   required: true, schema: { type: string, format: date } }
+        - { in: query, name: projectId, schema: { type: string } }
+        - { in: query, name: userId,    schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        developerName: { type: string }
+                        blockerCount:  { type: integer }
+
+  /reports/weekly-summary:
+    get:
+      tags: [Reports]
+      summary: Weekly per-project summary
+      parameters:
+        - { in: query, name: startDate, required: true, schema: { type: string, format: date } }
+        - { in: query, name: endDate,   required: true, schema: { type: string, format: date } }
+        - { in: query, name: projectId, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        weekStartDate:  { type: string, format: date }
+                        projectName:    { type: string }
+                        submittedCount: { type: integer }
+                        missingCount:   { type: integer }
+                        blockerCount:   { type: integer }
+
+  /settings:
+    get:
+      tags: [Settings]
+      summary: Retrieve system settings (Admin)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SystemSettings' }
+    patch:
+      tags: [Settings]
+      summary: Update system settings (Admin)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reminderTime:              { type: string }
+                remindersEnabled:          { type: boolean }
+                cutoffTime:                { type: string }
+                workingDays:
+                  type: array
+                  items: { type: string, enum: [mon, tue, wed, thu, fri, sat, sun] }
+                holidays:
+                  type: array
+                  items: { type: string, format: date }
+                emailNotificationsEnabled: { type: boolean }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SystemSettings' }
+
+  /audit-logs:
+    get:
+      tags: [Audit]
+      summary: List audit events (Admin)
+      parameters:
+        - { in: query, name: actorUserId, schema: { type: string } }
+        - { in: query, name: action,      schema: { type: string } }
+        - { in: query, name: entityType,  schema: { type: string } }
+        - { in: query, name: startDate,   schema: { type: string, format: date } }
+        - { in: query, name: endDate,     schema: { type: string, format: date } }
+        - { in: query, name: page,        schema: { type: integer, default: 1 } }
+        - { in: query, name: limit,       schema: { type: integer, default: 25 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  page:  { type: integer }
+                  limit: { type: integer }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AuditLog' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid token
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Validation:
+      description: Request validation failure
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:  { type: string }
+              fields:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    field:   { type: string }
+                    message: { type: string }
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:   { type: string }
+        message: { type: string }
+
+    User:
+      type: object
+      properties:
+        id:          { type: string }
+        fullName:    { type: string }
+        email:       { type: string, format: email }
+        roles:
+          type: array
+          items: { type: string, enum: [developer, pm, admin] }
+        isActive:    { type: boolean }
+        avatarUrl:   { type: string }
+        lastLoginAt: { type: string, format: date-time }
+        createdAt:   { type: string, format: date-time }
+        updatedAt:   { type: string, format: date-time }
+
+    UserCreate:
+      type: object
+      required: [fullName, email, password, roles]
+      properties:
+        fullName: { type: string, minLength: 2, maxLength: 100 }
+        email:    { type: string, format: email }
+        password: { type: string, minLength: 8 }
+        roles:
+          type: array
+          items: { type: string, enum: [developer, pm, admin] }
+
+    UserUpdate:
+      type: object
+      properties:
+        fullName: { type: string }
+        roles:
+          type: array
+          items: { type: string, enum: [developer, pm, admin] }
+        isActive: { type: boolean }
+
+    Project:
+      type: object
+      properties:
+        id:           { type: string }
+        name:         { type: string }
+        description:  { type: string }
+        pmUser:
+          type: object
+          properties:
+            id:       { type: string }
+            fullName: { type: string }
+        memberCount:  { type: integer }
+        members:
+          type: array
+          items: { type: string }
+        isArchived:   { type: boolean }
+        createdAt:    { type: string, format: date-time }
+        updatedAt:    { type: string, format: date-time }
+
+    ProjectCreate:
+      type: object
+      required: [name, pmUserId]
+      properties:
+        name:        { type: string, minLength: 3, maxLength: 100 }
+        description: { type: string, maxLength: 500 }
+        pmUserId:    { type: string }
+        memberIds:
+          type: array
+          items: { type: string }
+
+    ProjectUpdate:
+      type: object
+      properties:
+        name:        { type: string }
+        description: { type: string }
+        pmUserId:    { type: string }
+        memberIds:
+          type: array
+          items: { type: string }
+
+    Standup:
+      type: object
+      properties:
+        id:                    { type: string }
+        userId:                { type: string }
+        developerName:         { type: string }
+        projectId:             { type: string }
+        projectName:           { type: string }
+        completedYesterday:    { type: string }
+        workingToday:          { type: string }
+        blockers:              { type: string }
+        hasBlocker:            { type: boolean }
+        blockerResolved:       { type: boolean }
+        blockerAcknowledged:   { type: boolean }
+        submittedAt:           { type: string, format: date-time }
+        editedAt:              { type: string, format: date-time }
+        editWindowExpiresAt:   { type: string, format: date-time }
+
+    StandupCreate:
+      type: object
+      required: [projectIds, completedYesterday, workingToday]
+      properties:
+        projectIds:
+          type: array
+          items: { type: string }
+          minItems: 1
+        completedYesterday: { type: string, maxLength: 2000 }
+        workingToday:       { type: string, maxLength: 2000 }
+        blockers:           { type: string, maxLength: 2000 }
+        hasBlocker:         { type: boolean }
+
+    StandupUpdate:
+      type: object
+      properties:
+        completedYesterday: { type: string, maxLength: 2000 }
+        workingToday:       { type: string, maxLength: 2000 }
+        blockers:           { type: string, maxLength: 2000 }
+        hasBlocker:         { type: boolean }
+
+    PMNote:
+      type: object
+      properties:
+        id:           { type: string }
+        standupId:    { type: string }
+        authorUserId: { type: string }
+        content:      { type: string }
+        createdAt:    { type: string, format: date-time }
+        updatedAt:    { type: string, format: date-time }
+
+    Notification:
+      type: object
+      properties:
+        id:              { type: string }
+        recipientUserId: { type: string }
+        type:            { type: string, enum: [blocker_alert, blocker_ack, blocker_resolved, reminder, system] }
+        message:         { type: string }
+        actionLink:      { type: string }
+        isRead:          { type: boolean }
+        sentAt:          { type: string, format: date-time }
+
+    AuditLog:
+      type: object
+      properties:
+        id:               { type: string }
+        actorUserId:      { type: string }
+        actorName:        { type: string }
+        action:           { type: string }
+        entityType:       { type: string }
+        entityId:         { type: string }
+        metadataSummary:  { type: string }
+        occurredAt:       { type: string, format: date-time }
+
+    SystemSettings:
+      type: object
+      properties:
+        id:                        { type: string }
+        reminderTime:              { type: string }
+        remindersEnabled:          { type: boolean }
+        cutoffTime:                { type: string }
+        workingDays:
+          type: array
+          items: { type: string, enum: [mon, tue, wed, thu, fri, sat, sun] }
+        holidays:
+          type: array
+          items: { type: string, format: date }
+        emailNotificationsEnabled: { type: boolean }
+        updatedAt:                 { type: string, format: date-time }
+
+    UserPreferences:
+      type: object
+      properties:
+        userId:           { type: string }
+        emailReminders:   { type: boolean }
+        blockerAlerts:    { type: boolean }
+        ackNotifications: { type: boolean }
+        updatedAt:        { type: string, format: date-time }
